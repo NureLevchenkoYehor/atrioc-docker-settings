@@ -1,0 +1,89 @@
+services:
+  mongo-db:
+    image: mongo
+    restart: unless-stopped
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: admin
+      MONGO_INITDB_ROOT_PASSWORD: admin
+    ports:
+      - 27017:27017
+    volumes:
+      - mongo-data:/data/db
+    healthcheck:
+      test: [ "CMD", "mongosh", "--eval", "db.adminCommand('ping')" ]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  mongo-express:
+    image: mongo-express
+    restart: unless-stopped
+    ports:
+      - 8081:8081
+    environment:
+      ME_CONFIG_MONGODB_URL: mongodb://admin:admin@mongo:27017/
+      ME_CONFIG_BASICAUTH_ENABLED: true
+      ME_CONFIG_BASICAUTH_USERNAME: admin
+      ME_CONFIG_BASICAUTH_PASSWORD: admin
+    depends_on:
+      mongo-db:
+        condition: service_healthy
+
+  server:
+    build:
+      context: ../atrioc-server
+      dockerfile: Dockerfile
+    ports:
+      - "3000:3000"
+    environment:
+      - MONGO_URI=mongodb://admin:admin@mongo:27017/atrioc?authSource=admin
+    depends_on:
+      mongo-db:
+        condition: service_healthy
+    volumes:
+      - ../atrioc-server:/app
+      - /app/node_modules
+
+  seed:
+    build:
+      context: ../atrioc-server
+      dockerfile: Dockerfile
+    environment:
+      - MONGO_URI=mongodb://admin:admin@mongo:27017/atrioc?authSource=admin
+    depends_on:
+      mongo-db:
+        condition: service_healthy
+    command: [ "bun", "run", "scripts/db-seed.ts" ]
+    profiles:
+      - seed
+
+  web:
+    build:
+      context: ../atrioc-web
+      dockerfile: Dockerfile
+    ports:
+      - "5173:5173"
+    environment:
+      - VITE_API_URL=http://localhost:3000
+    depends_on:
+      - server
+    volumes:
+      - ../atrioc-web:/app
+      - /app/node_modules
+
+  iot-emulator:
+    build:
+      context: ../iot-emulator
+      dockerfile: Dockerfile
+    ports:
+      - "5174:5173"
+    environment:
+      - VITE_API_URL=http://localhost:3000
+    depends_on:
+      - server
+    volumes:
+      - ../iot-emulator:/app
+      - /app/node_modules
+
+volumes:
+  mongo-data:
